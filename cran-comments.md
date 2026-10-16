@@ -1,20 +1,15 @@
+# v1.2.0
+
+Submission after dependencies changed
+
+* The `epidist` package had an update to version `1.0.0` which
+broke our package. 
+
+* We also added updates we had been working on for parallel models. 
+
 # v1.0.0
 
 New submission.
-
-## Test environments
-
-* local macOS 15.7.3 (x86_64-apple-darwin20), R 4.5.3 -- `R CMD check --as-cran`
-  on a tarball built with vignettes, with `NOT_CRAN` **unset** so
-  `skip_on_cran()` applies exactly as it will on CRAN.
-* GitHub Actions (`r-lib/actions`): ubuntu-latest (release, devel, oldrel-1),
-  macOS-latest (release), windows-latest (release).
-* win-builder (devel and release).
-
-A note for other maintainers reading this: `devtools::check()` and
-`testthat::test_local()` both force `NOT_CRAN=true` internally, which disables
-`skip_on_cran()` and measures the wrong code path. The timings below come from
-`R CMD check` with the variable unset.
 
 ## R CMD check results
 
