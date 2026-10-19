@@ -80,4 +80,4 @@ BugReports: https://github.com/RodrigoZepeda/tbl.now/issues
 VignetteBuilder: knitr
 Config/Needs/website: rmarkdown
 Roxygen: list(markdown = TRUE)
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.1

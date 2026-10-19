@@ -54,9 +54,7 @@ for \code{seasonal}.}
 (Fourier) effects from, instead of the calendar. This applies only to
 seasonal effects; for date-related effects (such as month or day of the week)
 use \code{date_col}. When \code{NULL} (the default) and \code{date_col} holds \verb{<Date>}
-values, time is counted from 1970-01-01 in \code{season_units}, so the same date
-gets the same seasonal values whatever the first date of the data. It is
-required only when \code{date_col} does not hold dates.}
+values, time is counted from 1970-01-01 in \code{season_units},}
 
 \item{name_prefix}{Character. Prefix for the names of the created columns.}
 
