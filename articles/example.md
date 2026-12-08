@@ -888,7 +888,7 @@ hai_bucaramanga |>
 #> # A tibble: 1 × 7
 #>   stratum  n_at n_reference mean_delay_at mean_delay_reference statistic p_value
 #>   <chr>   <int>       <int>         <dbl>                <dbl>     <dbl>   <dbl>
-#> 1 all        11          14          11.4                 2.93      2.68   0.004
+#> 1 all        11          14          11.4                 2.93      2.68   0.001
 ```
 
 Where we further identify the date of `2021-11-28` as a potential batch

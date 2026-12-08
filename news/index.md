@@ -2,6 +2,8 @@
 
 ## tbl.now 1.2.0
 
+CRAN release: 2026-10-16
+
 ### Breaking: calendar effects follow the calendar ([\#99](https://github.com/RodrigoZepeda/tbl.now/issues/99))
 
 `temporal_effects(week_of_year = TRUE)`, `month_of_year = TRUE` and

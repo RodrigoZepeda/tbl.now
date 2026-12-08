@@ -386,10 +386,6 @@ library(diseasenowcasting)
 
 covid_fit <- covid |> 
   run_nowcast(engine = engine_diseasenowcasting(label = "hsgp"))
-#> Warning: The final nowcast fit collection has optimizer diagnostics to review.
-#> ✖ 25 of 25 attempted Stage-2 imputation fits were excluded; 1 retained onestage fit did not pass the optimizer adequacy check.
-#> ℹ No prediction draw is based on an excluded fit.
-#> ℹ Run `fit_check(result, warn = FALSE)` for retained-fit details.
 ```
 
 We can see the results with
@@ -416,11 +412,11 @@ tidy(covid_fit)
     #> # A tibble: 6 × 7
     #>   event_date stratum estimate conf.low conf.high level engine
     #>   <date>     <chr>      <dbl>    <dbl>     <dbl> <dbl> <chr> 
-    #> 1 2020-09-30 Female      414      295       576.  0.95 hsgp  
-    #> 2 2020-09-30 Male        368.     261       537   0.95 hsgp  
-    #> 3 2020-09-30 Other        14       10        19   0.95 hsgp  
-    #> 4 2020-10-01 Female      383      255       568.  0.95 hsgp  
-    #> 5 2020-10-01 Male        376      252.      579.  0.95 hsgp  
+    #> 1 2020-09-30 Female       364      250     567.   0.95 hsgp  
+    #> 2 2020-09-30 Male         313      218     494.   0.95 hsgp  
+    #> 3 2020-09-30 Other         13       10      19.0  0.95 hsgp  
+    #> 4 2020-10-01 Female       341      221     575.   0.95 hsgp  
+    #> 5 2020-10-01 Male         329      217     565.   0.95 hsgp  
     #> # ℹ 1 more row
 
 ## 8. Backtesting
@@ -473,8 +469,8 @@ covid_backtest
 #> # A tibble: 2 × 4
 #>   .method mean_wis mean_ae_median coverage_90
 #>   <chr>      <dbl>          <dbl>       <dbl>
-#> 1 hsgp        26.0           30.4       0.530
-#> 2 ar1         26.6           36.1       0.604
+#> 1 hsgp        26.4           31.0       0.556
+#> 2 ar1         26.6           36.1       0.602
 ```
 
 ## 9. Ensembling

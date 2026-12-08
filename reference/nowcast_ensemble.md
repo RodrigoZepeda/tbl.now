@@ -47,13 +47,9 @@ nowcast_ensemble(
   `"median"`
 
   :   Take the median of the members' predictive quantiles level by
-      level, the quantile median ensemble used by the COVID-19 and
-      FluSight forecast hubs. Unlike the average, one outlying member
-      cannot drag it. With `weights` other than `"equal"` it is the
-      weighted median: the value at which the members below it carry
-      half the total weight. With two equally weighted members it equals
-      `"quantile"`, so it needs three or more members to differ.
-      Applicable to every backend.
+      level. With `weights` other than `"equal"` it is the weighted
+      median: the value at which the members below it carry half the
+      total weight.
 
   `"linear_pool"`
 
