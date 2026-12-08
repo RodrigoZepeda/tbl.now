@@ -63,12 +63,15 @@ jobs:
           # Ubuntu ships JAGS 4.3.2 but rjags >= 5-x needs JAGS 5.x, so pin the
           # last JAGS-4 compatible rjags on Linux (macOS/Windows keep CRAN binaries).
           # S7 >= 1.0.0 breaks diseasenowcasting 2.4.0 (`_parent` must be an instance of
-          # <likelihood_class>), so stay on S7 0.2.2 until that package is fixed.
+          # <likelihood_class>), so stay on S7 0.2.2 until that package is fixed
+          # (fix is on diseasenowcasting's `forecasting` branch, not yet on master).
+          # ggplot2 4.0.5 needs S7 >= 1.0, so hold ggplot2 at 4.0.3 alongside it.
           extra-packages: |
             any::covr
             any::xml2
             ${{ runner.os == 'Linux' && 'rjags@4-18' || '' }}
             S7@0.2.2
+            ggplot2@4.0.3
           needs: coverage
 
       - name: Test coverage
