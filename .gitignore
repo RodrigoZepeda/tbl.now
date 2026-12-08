@@ -33,3 +33,9 @@ tests/testthat/_problems/
 tests/testthat/testthat-problems.rds
 vignettes/articles/*_cache/
 figure/
+/paper_archive
+*.log
+/devel/experiments
+/devel/images
+/paper evalues
+paper.zip
