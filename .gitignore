@@ -35,3 +35,7 @@ vignettes/articles/*_cache/
 figure/
 /paper_archive
 *.log
+/devel/experiments
+/devel/images
+/paper evalues
+paper.zip

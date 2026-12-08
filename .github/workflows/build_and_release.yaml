@@ -38,7 +38,15 @@ jobs:
       - name: Install dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, any::pkgdown
+          # Ubuntu ships JAGS 4.3.2 but rjags >= 5-x needs JAGS 5.x, so pin the
+          # last JAGS-4 compatible rjags on Linux (macOS/Windows keep CRAN binaries).
+          # S7 >= 1.0.0 breaks diseasenowcasting 2.4.0 (`_parent` must be an instance of
+          # <likelihood_class>), so stay on S7 0.2.2 until that package is fixed.
+          extra-packages: |
+            any::rcmdcheck
+            any::pkgdown
+            ${{ runner.os == 'Linux' && 'rjags@4-18' || '' }}
+            S7@0.2.2
 
       - name: Extract version from DESCRIPTION
         id: version
