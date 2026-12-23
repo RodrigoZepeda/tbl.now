@@ -50,10 +50,12 @@
 #'
 #' @section Which engines can honour `probs`:
 #'
-#' Only the engines that expose **draws** can compute an arbitrary quantile:
-#' \pkg{diseasenowcasting}, \pkg{baselinenowcast} and \pkg{epinowcast}. The
-#' others report a fixed set of summaries and nothing else, so asking them for a
-#' quantile they did not compute is an error rather than a silent approximation.
+#' Engines that expose **draws** (\pkg{diseasenowcasting},
+#' \pkg{baselinenowcast}, \pkg{epinowcast} and \pkg{EpiNow2}) or a full
+#' predictive PMF (\pkg{surveillance} when fitted with
+#' `control = list(predPMF = TRUE)`, as [engine_surveillance()] does) can
+#' compute arbitrary quantiles. Otherwise asking for a quantile that was not
+#' computed at fit time is an error rather than a silent approximation.
 #'
 #' @param x A fitted nowcast. See *Supported objects*.
 #' @param probs Optional numeric vector of probabilities in `[0, 1]`. Adds a
@@ -474,7 +476,6 @@ tidy.epinowcast <- function(x, probs = NULL, ...) {
 #' @exportS3Method generics::tidy
 tidy.stsNC <- function(x, probs = NULL, ...) {
   .need_pkg("surveillance")
-  .reject_probs(probs, "surveillance")
   estimate <- as.numeric(surveillance::upperbound(x))
   keep <- !is.na(estimate)
 
@@ -482,14 +483,67 @@ tidy.stsNC <- function(x, probs = NULL, ...) {
   # (time x unit x 2) array of lower/upper bounds. The Bayesian methods fill it,
   # `lawless` and `unif` may not, so fall back to NA rather than assume.
   bounds <- .stsNC_interval(x, keep)
+  event_dates <- as.Date(surveillance::epoch(x))[keep]
+  quantiles <- .stsNC_quantiles(x, event_dates, probs)
 
   .tidy_nowcast_frame(
-    event_date = as.Date(surveillance::epoch(x))[keep],
+    event_date = event_dates,
     estimate   = estimate[keep],
     conf.low   = bounds$conf.low,
     conf.high  = bounds$conf.high,
     level      = bounds$level,
-    engine     = "surveillance"
+    engine     = "surveillance",
+    quantiles  = quantiles
+  )
+}
+
+#' Extract requested quantile columns from an `stsNC` object's `predPMF` slot
+#'
+#' @param x An `stsNC` object (or list stub).
+#' @param event_dates Date vector aligned with the rows kept by `tidy.stsNC()`.
+#' @param probs Numeric vector of probabilities, or `NULL`.
+#'
+#' @return A named list of numeric vectors, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+.stsNC_quantiles <- function(x, event_dates, probs) {
+  if (is.null(probs) || length(probs) == 0L) {
+    return(NULL)
+  }
+  .assert_probs(probs)
+
+  pred_pmf <- .surveillance_slot(x, "predPMF")
+  if (!is.list(pred_pmf) || length(pred_pmf) == 0L ||
+      is.null(.surveillance_pmf_dates(pred_pmf))) {
+    cli::cli_abort(c(
+      "This {.cls stsNC} object has no usable {.field predPMF} slot, so {.arg probs} \\
+       cannot be computed.",
+      "i" = "Refit with {.code control = list(predPMF = TRUE)} in \\
+             {.fn surveillance::nowcast}, or use {.fn engine_surveillance}."
+    ))
+  }
+
+  ctrl <- .surveillance_slot(x, "control")
+  method_name <- ctrl$method[1L]
+  support <- ctrl$N.tInf.support
+
+  rows <- lapply(as.character(event_dates), function(d) {
+    pmf <- .surveillance_pmf_entry(pred_pmf[[d]], method_name)
+    if (is.null(pmf)) {
+      cli::cli_abort(
+        "This {.cls stsNC} object has a missing {.field predPMF} entry for {.val {d}}."
+      )
+    }
+    .surveillance_pmf_quantiles(pmf, support, probs)
+  })
+  mat <- do.call(rbind, rows)
+  if (is.null(mat)) {
+    mat <- matrix(numeric(0), nrow = 0L, ncol = length(probs))
+  }
+  stats::setNames(
+    lapply(seq_along(probs), function(j) as.numeric(mat[, j])),
+    .tidy_quantile_names(probs)
   )
 }
 

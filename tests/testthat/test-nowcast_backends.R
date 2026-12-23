@@ -315,8 +315,14 @@ test_that("surveillance gets a line list and a grid that reaches `now`", {
   # handed over explicitly or `surveillance` stops at the last week that
   # happened to carry a report.
   expect_equal(max(seen$control$dRange), get_now(x))
+  expect_true(isTRUE(seen$control$predPMF))
   expect_equal(seen$D, as.integer(ceiling(max(x$.delay))))
   expect_length(seen$when, seen$D + 1L)
+
+  expect_error(
+    nowcast_fit(engine_surveillance(), x, control = list(alpha = c(0.1, 0.2)), verbose = FALSE),
+    "single probability"
+  )
 })
 
 test_that("surveillance is fitted once per stratum", {
@@ -414,6 +420,274 @@ test_that("a backend that reports one interval says what it cannot report", {
     .tidy_to_predictions(no_interval, x, nowcast_quantile_levels(), "surveillance")
   )
   expect_equal(unique(bare$predictions$.quantile_level), 0.5)
+})
+
+test_that("surveillance honours default and custom quantile_levels from predPMF", {
+  # Build a realistic `stsNC`-shaped stub with a discrete PMF over 0:20
+  # (each date has support 0..20, uniform over 10..19 -> probabilities 0.1 each).
+  make_sts_stub <- function(dates, method_name = "bayes.notrunc.bnb", offset_shift = 0) {
+    pmf <- c(rep(0, 10), rep(0.1, 10), 0)
+    pred_pmf <- stats::setNames(
+      lapply(seq_along(dates), function(i) stats::setNames(list(pmf), method_name)),
+      as.character(dates + offset_shift)
+    )
+    structure(
+      list(
+        predPMF = pred_pmf,
+        control = list(method = method_name, N.tInf.support = 0:20)
+      ),
+      class = "stsNC"
+    )
+  }
+
+  x <- counts_tbl_now()
+  dates <- tail(sort(unique(x$event_date)), 3L)
+  fit <- make_sts_stub(dates)
+
+  # Default `quantile_levels` (`nowcast_quantile_levels()`) are all computed
+  # without warning instead of collapsing to three.
+  expect_no_warning(
+    res_default <- nowcast_tidy(
+      engine_surveillance(), fit, x,
+      quantile_levels = nowcast_quantile_levels()
+    )
+  )
+  expect_null(res_default$draws)
+  expect_equal(
+    sort(unique(res_default$predictions$.quantile_level)),
+    nowcast_quantile_levels()
+  )
+  expect_equal(nrow(res_default$predictions), length(dates) * length(nowcast_quantile_levels()))
+
+  # Custom `quantile_levels` (including non-symmetric levels) are honoured.
+  expect_no_warning(
+    res_custom <- nowcast_tidy(
+      engine_surveillance(quantile_levels = c(0.1, 0.2)), fit, x,
+      quantile_levels = c(0.1, 0.2)
+    )
+  )
+  expect_equal(sort(unique(res_custom$predictions$.quantile_level)), c(0.1, 0.2))
+  # On uniform 10..19, P(N <= 10) = 0.1 and P(N <= 11) = 0.2, so `cumsum > q`
+  # gives 11 for q = 0.1 and 12 for q = 0.2.
+  expect_equal(
+    res_custom$predictions$.value[res_custom$predictions$.quantile_level == 0.1],
+    rep(11, length(dates))
+  )
+  expect_equal(
+    res_custom$predictions$.value[res_custom$predictions$.quantile_level == 0.2],
+    rep(12, length(dates))
+  )
+
+  # Stratified and grouped `tbl_now` preserve all strata and agree with ungrouped.
+  x_strat <- counts_tbl_now(strata = TRUE)
+  fit_strat <- structure(
+    list(F = make_sts_stub(dates), M = make_sts_stub(dates)),
+    class = "surveillance_strata"
+  )
+  res_strat <- nowcast_tidy(
+    engine_surveillance(quantile_levels = c(0.1, 0.2)), fit_strat, x_strat,
+    quantile_levels = c(0.1, 0.2)
+  )
+  res_grouped <- nowcast_tidy(
+    engine_surveillance(quantile_levels = c(0.1, 0.2)), fit_strat,
+    dplyr::group_by(x_strat, sex),
+    quantile_levels = c(0.1, 0.2)
+  )
+  expect_setequal(unique(res_strat$predictions$sex), c("F", "M"))
+  expect_equal(res_grouped$predictions, res_strat$predictions)
+
+  # Sunday-start weekly series restores the weekday offset from Monday keys.
+  sundays <- as.Date("2022-01-02") + 7 * (0:3)
+  x_sun <- tbl_now(
+    data.frame(event_date = sundays, report_date = sundays, n = 10L),
+    event_date = "event_date", report_date = "report_date",
+    case_count = "n", data_type = "count-incidence", units = "weeks",
+    verbose = FALSE
+  )
+  fit_sun <- make_sts_stub(sundays, offset_shift = -6)
+  res_sun <- nowcast_tidy(
+    engine_surveillance(quantile_levels = c(0.1, 0.2)), fit_sun, x_sun,
+    quantile_levels = c(0.1, 0.2)
+  )
+  expect_true(all(format(res_sun$predictions$event_date, "%u") == "7"))
+  expect_setequal(unique(res_sun$predictions$event_date), sundays)
+
+  # `.stsNC_quantiles()` extracts `q*` columns when predPMF is present, and
+  # refuses when predPMF is absent.
+  qcols <- .stsNC_quantiles(fit, dates, c(0.1, 0.2))
+  expect_named(qcols, c("q10", "q20"))
+  expect_equal(qcols$q10, rep(11, length(dates)))
+  expect_equal(qcols$q20, rep(12, length(dates)))
+  expect_error(
+    .stsNC_quantiles(structure(list(), class = "stsNC"), dates, c(0.1, 0.2)),
+    "predPMF"
+  )
+
+  # Edge cases in `.surveillance_pmf_quantiles()`: q = 0, q = 1, truncated tail, NA PMF.
+  pmf_edge <- c(0, 0.2, 0.8, 0)
+  expect_equal(.surveillance_pmf_quantiles(pmf_edge, 0:3, c(0, 0.5, 1)), c(1, 2, 2))
+  expect_equal(.surveillance_pmf_quantiles(c(0.5, 0.4), 0:1, 0.95), 1)
+  expect_equal(.surveillance_pmf_quantiles(c(NA_real_, 0.5), 0:1, 0.5), NA_real_)
+
+  # Defensive guards: unnamed predPMF errors cleanly instead of subscript out
+  # of bounds, and a NULL predPMF entry falls back via tidy() instead of
+  # silently emitting NA quantile rows.
+  unnamed_fit <- structure(
+    list(
+      predPMF = list(list(bayes.notrunc.bnb = c(0.5, 0.5))),
+      control = list(method = "bayes.notrunc.bnb", N.tInf.support = 0:1)
+    ),
+    class = "stsNC"
+  )
+  expect_false(.has_usable_surveillance_pmf(unnamed_fit))
+  expect_error(
+    .surveillance_pmf_predictions(list(all = unnamed_fit), x, c(0.1, 0.5), offset = 0L),
+    "YYYY-MM-DD"
+  )
+
+  null_entry_fit <- structure(
+    list(
+      predPMF = stats::setNames(list(NULL), as.character(dates[1])),
+      control = list(method = "bayes.notrunc.bnb", N.tInf.support = 0:1)
+    ),
+    class = "stsNC"
+  )
+  expect_false(.has_usable_surveillance_pmf(null_entry_fit))
+  expect_error(
+    .stsNC_quantiles(null_entry_fit, dates[1], c(0.1, 0.5)),
+    "missing"
+  )
+  local_mocked_bindings(
+    tidy = function(x, ...) {
+      dplyr::tibble(
+        event_date = dates, stratum = "all",
+        estimate = 10, conf.low = 5, conf.high = 15,
+        level = 0.95, engine = "surveillance"
+      )
+    },
+    .package = "tbl.now"
+  )
+  expect_warning(
+    fallback <- nowcast_tidy(
+      engine_surveillance(), null_entry_fit, x,
+      quantile_levels = nowcast_quantile_levels()
+    ),
+    "cannot report"
+  )
+  expect_false(anyNA(fallback$predictions$.value))
+})
+
+test_that("run_nowcast(surveillance) honours default and custom quantile_levels", {
+  skip_on_cran()
+  skip_if_not_installed("surveillance")
+
+  x <- counts_tbl_now()
+
+  # `tbl_now_to_surveillance()` warns when expanding counts and `surveillance`
+  # warns when snapping weekly dates; `nowcast_tidy()` itself must not emit a
+  # dropped-quantile warning.
+  fit_default <- suppressWarnings(suppressMessages(
+    nowcast_fit(engine_surveillance(D = 2), x, verbose = FALSE)
+  ))
+  expect_no_warning(
+    tidied_default <- nowcast_tidy(
+      engine_surveillance(D = 2), fit_default, x,
+      quantile_levels = nowcast_quantile_levels()
+    )
+  )
+  expect_equal(
+    sort(unique(tidied_default$predictions$.quantile_level)),
+    nowcast_quantile_levels()
+  )
+
+  # PMF quantiles at 0.5, 0.025, 0.975 match surveillance's own upperbound() and @pi.
+  nc_default <- suppressWarnings(suppressMessages(
+    run_nowcast(x, engine_surveillance(D = 2), verbose = FALSE)
+  ))
+  keep <- !is.na(as.numeric(surveillance::upperbound(nc_default@fit)))
+  preds <- nc_default@predictions
+  expect_equal(
+    preds$.value[preds$.quantile_level == 0.5],
+    as.numeric(surveillance::upperbound(nc_default@fit))[keep]
+  )
+  expect_equal(
+    preds$.value[preds$.quantile_level == 0.025],
+    as.numeric(nc_default@fit@pi[keep, 1L, 1L])
+  )
+  expect_equal(
+    preds$.value[preds$.quantile_level == 0.975],
+    as.numeric(nc_default@fit@pi[keep, 1L, 2L])
+  )
+
+  # Custom non-symmetric quantile levels work end-to-end.
+  expect_no_warning(
+    tidied_custom <- nowcast_tidy(
+      engine_surveillance(D = 2, quantile_levels = c(0.1, 0.2)),
+      fit_default, x,
+      quantile_levels = c(0.1, 0.2)
+    )
+  )
+  expect_equal(sort(unique(tidied_custom$predictions$.quantile_level)), c(0.1, 0.2))
+
+  nc_custom <- suppressWarnings(suppressMessages(
+    run_nowcast(
+      x,
+      engine_surveillance(D = 2, quantile_levels = c(0.1, 0.2)),
+      verbose = FALSE
+    )
+  ))
+  expect_equal(sort(unique(nc_custom@predictions$.quantile_level)), c(0.1, 0.2))
+
+  # Scalar control$alpha = 0.1 keeps 90% @pi while still reporting all default quantiles.
+  nc_alpha <- suppressWarnings(suppressMessages(
+    run_nowcast(
+      x,
+      engine_surveillance(D = 2, control = list(alpha = 0.1)),
+      verbose = FALSE
+    )
+  ))
+  expect_equal(unique(tidy(nc_alpha@fit)$level), 0.9)
+  expect_equal(
+    sort(unique(nc_alpha@predictions$.quantile_level)),
+    nowcast_quantile_levels()
+  )
+
+  tidied_fit <- tidy(nc_default@fit, probs = c(0.1, 0.2))
+  expect_true(all(c("q10", "q20") %in% names(tidied_fit)))
+
+  # Daily line list produces zero warnings across the whole run_nowcast() call.
+  x_daily <- engine_fixture(units = "days", data_type = "linelist", n_periods = 20L)
+  expect_no_warning(
+    nc_daily <- run_nowcast(
+      x_daily,
+      engine_surveillance(quantile_levels = c(0.1, 0.2)),
+      verbose = FALSE
+    )
+  )
+  expect_equal(sort(unique(nc_daily@predictions$.quantile_level)), c(0.1, 0.2))
+})
+
+test_that("nowcast_backtest() compares baselinenowcast and surveillance at default quantiles", {
+  skip_on_cran()
+  skip_if_not_installed("surveillance")
+  skip_if_not_installed("baselinenowcast")
+
+  x <- counts_tbl_now()
+  bt <- suppressWarnings(suppressMessages(
+    nowcast_backtest(
+      x,
+      engine_baselinenowcast(draws = 25),
+      engine_surveillance(D = 2),
+      now_dates = tail(sort(unique(x$report_date)), 2L),
+      seed = 20260827,
+      verbose = FALSE
+    )
+  ))
+  expect_setequal(bt$methods, c("baselinenowcast", "surveillance"))
+  expect_equal(
+    sort(unique(bt$predictions$.quantile_level[bt$predictions$.method == "surveillance"])),
+    nowcast_quantile_levels()
+  )
 })
 
 # EpiNow2 ---------------------------------------------------------------------

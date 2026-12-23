@@ -33,9 +33,11 @@ The levels live on the \code{\link[=engine]{engine()}}, not on \code{\link[=run_
 backends they are a fit-time model argument rather than a way of summarising
 afterwards.
 
-Backends that expose draws can honour any levels you ask for. Ones that report
-a point estimate and a single interval (\code{"surveillance"}, \code{"EpiNow2"}) cannot,
-and say so rather than interpolating.
+Backends that expose draws or a full predictive PMF (\pkg{surveillance} with
+\code{control$predPMF = TRUE}, the default in \code{\link[=engine_surveillance]{engine_surveillance()}}) can honour
+any levels you ask for. When a backend reports only a point estimate and a
+single interval, unavailable levels are dropped with a warning rather than
+interpolated.
 }
 \examples{
 nowcast_quantile_levels()

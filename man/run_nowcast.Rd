@@ -183,7 +183,9 @@ with no error. \code{specs} takes its prior list.
 \strong{\code{\link[=engine_surveillance]{engine_surveillance()}}} takes \code{fit_method}, which is
 \pkg{surveillance}'s own \code{method} argument renamed so it cannot collide with
 the engine's method; it defaults to \code{"bayes.notrunc.bnb"}. \code{D}, \code{when} and
-\code{control} are derived from the object when you do not give them.
+\code{control} are derived from the object when you do not give them, with
+\code{control$predPMF} defaulting to \code{TRUE} so any \code{quantile_levels} can be
+extracted from the predictive PMF.
 }
 
 \examples{

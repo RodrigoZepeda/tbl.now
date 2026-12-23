@@ -198,13 +198,15 @@ test_that("surveillance's HUS fit matches run_nowcast()", {
     nSamples = 50
   )
 
+  native_control <- c(control, list(predPMF = TRUE))
+
   set.seed(20260910)
   native <- quietly(surveillance::nowcast(
     now = example$now, when = when,
     data = tbl_now_to_surveillance(example$tbl, verbose = FALSE),
     dEventCol = "dHospital", dReportCol = "dReport",
     aggregate.by = "1 day", D = 15, method = "bayes.trunc",
-    control = control
+    control = native_control
   ))
   set.seed(20260910)
   wrapped <- quietly(run_nowcast(

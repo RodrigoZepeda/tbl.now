@@ -60,10 +60,12 @@
 #'   It lives on the engine because for some backends it is a **fit-time model
 #'   argument**, not a way of summarising afterwards. \pkg{NobBS} computes
 #'   exactly the quantiles it is handed in `specs$quantiles` and keeps no draws,
-#'   so a level it was never asked for cannot be recovered, and
-#'   \pkg{surveillance} reports a fixed set and warns rather than interpolating.
-#'   The draw-keeping backends -- `baselinenowcast`, `diseasenowcasting`,
-#'   `epinowcast` and `EpiNow2` -- answer any level after the fact.
+#'   so a level it was never asked for cannot be recovered. \pkg{surveillance}
+#'   computes quantiles from its predictive PMF (`control$predPMF = TRUE` by
+#'   default), falling back to its single prediction interval only when
+#'   `predPMF` is disabled. The draw-keeping backends -- `baselinenowcast`,
+#'   `diseasenowcasting`, `epinowcast` and `EpiNow2` -- answer any level after
+#'   the fact.
 #' @param label Name for this engine in a [nowcast_backtest()] and in the
 #'   ensemble weights derived from one. Defaults to the method name. Give one
 #'   when the same package appears twice with different settings, which is the
@@ -135,6 +137,9 @@ engine <- function(method, ..., min_date = NULL,
   }
 
   .check_min_date(min_date)
+  if (identical(method, "surveillance") && "control" %in% names(args)) {
+    .check_surveillance_control(args$control)
+  }
 
   if (!is.null(label) && (!is.character(label) || length(label) != 1 || is.na(label))) {
     cli::cli_abort("{.arg label} must be a single, non-missing string.")
@@ -150,6 +155,47 @@ engine <- function(method, ..., min_date = NULL,
     ),
     class = c(method, "nowcast_engine")
   )
+}
+
+#' Validate `surveillance::nowcast()` control options
+#'
+#' `surveillance::nowcast()` accepts only a single scalar `control$alpha`; a
+#' vector fails inside `dimnames(sts@pi)` at fit time.
+#'
+#' @param control A `control` list or `NULL`.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+.check_surveillance_control <- function(control) {
+  if (is.null(control)) {
+    return(invisible(NULL))
+  }
+  if (!is.list(control)) {
+    cli::cli_abort("{.arg control} must be a list.")
+  }
+  nm <- names(control) %||% character(0)
+  abbrev <- nm[nzchar(nm) & nm != "alpha" & startsWith("alpha", nm)]
+  if (length(abbrev) > 0L) {
+    cli::cli_abort(c(
+      "Abbreviated key {.val {abbrev[[1L]]}} in {.arg control} is ambiguous with {.field alpha}.",
+      "i" = "Spell {.field control$alpha} in full (single probability in (0, 1)), \\
+             or pass {.arg quantile_levels} to {.fn engine_surveillance}."
+    ))
+  }
+  alpha <- control[["alpha", exact = TRUE]]
+  if (!is.null(alpha)) {
+    if (!is.numeric(alpha) || length(alpha) != 1L || is.na(alpha) ||
+        alpha <= 0 || alpha >= 1) {
+      cli::cli_abort(c(
+        "{.arg control$alpha} must be a single probability strictly between 0 and 1.",
+        "i" = "To report multiple quantile levels, pass {.arg quantile_levels} to \\
+               {.fn engine_surveillance} instead."
+      ))
+    }
+  }
+  invisible(NULL)
 }
 
 #' Validate the `min_date` argument
@@ -431,9 +477,11 @@ is_nowcast_engine <- function(x) {
 #' @param D,when,fit_method,control (`engine_surveillance()`) Arguments of
 #'   [surveillance::nowcast()]. `fit_method` is that function's own `method`
 #'   argument, renamed so it cannot collide with the engine's method. `when`
-#'   defaults to `get_surveillance_when(x, length = D + 1)` and `control$dRange`
+#'   defaults to `get_surveillance_when(x, length = D + 1)`, `control$dRange`
 #'   to [get_surveillance_range()] -- both built from the whole object, so every
-#'   stratum is fitted on the same time axis.
+#'   stratum is fitted on the same time axis -- and `control$predPMF` to `TRUE`
+#'   so any `quantile_levels` can be computed from the predictive PMF.
+#'   `control$alpha`, when supplied, must be a single probability in `(0, 1)`.
 #'
 #' @param generation_time,delays,truncation,rt,obs,stan,convert_args
 #'   (`engine_epinow2()`) Arguments of `EpiNow2::estimate_infections()` /

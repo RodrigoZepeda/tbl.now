@@ -1020,6 +1020,8 @@ nowcast_fit.surveillance <- function(engine, x, ..., when = NULL, D = NULL,
                                      quantile_levels = nowcast_quantile_levels(),
                                      verbose = TRUE) {
   .need_pkg("surveillance")
+  .check_surveillance_control(control)
+  control <- control %||% list()
 
   aggregate_by <- .surveillance_aggregate_by(get_event_units(x))
   # `nowcast()` refuses a `now` that is not the first day of an epoch, and an
@@ -1047,7 +1049,17 @@ nowcast_fit.surveillance <- function(engine, x, ..., when = NULL, D = NULL,
   # on any series of consequence. Exceeding it does not warn usefully: the fit
   # dies with `subscript out of bounds`, which names nothing and sends you
   # looking at the date grids. Scale it off the data instead.
-  n_max <- control$N.tInf.max %||% .surveillance_support(x)
+  n_max <- control[["N.tInf.max", exact = TRUE]] %||% .surveillance_support(x)
+
+  # Request the full predictive PMF by default so `nowcast_tidy.surveillance()`
+  # can honour arbitrary `quantile_levels`, while leaving an explicit user
+  # `predPMF = FALSE` intact.
+  merged_control <- utils::modifyList(
+    list(dRange = grid, N.tInf.max = n_max), control
+  )
+  if (is.null(merged_control[["predPMF", exact = TRUE]])) {
+    merged_control$predPMF <- TRUE
+  }
 
   fit_one <- function(stratum) {
     # The converter expands counts to one row per case.
@@ -1061,9 +1073,7 @@ nowcast_fit.surveillance <- function(engine, x, ..., when = NULL, D = NULL,
         data = linelist,
         dEventCol = "dHospital", dReportCol = "dReport",
         aggregate.by = aggregate_by, D = D, method = fit_method,
-        control = utils::modifyList(
-          list(dRange = grid, N.tInf.max = n_max), control
-        )
+        control = merged_control
       ),
       list(...)
     )
@@ -1130,10 +1140,214 @@ nowcast_fit.surveillance <- function(engine, x, ..., when = NULL, D = NULL,
   as.integer(ceiling(observed))
 }
 
+#' Read a slot from an S4 `stsNC` object or a list-shaped test stub
+#'
+#' @param fit An `stsNC` object or list stub.
+#' @param name Slot / element name.
+#'
+#' @return The slot value, or `NULL` when absent.
+#'
+#' @keywords internal
+#' @noRd
+.surveillance_slot <- function(fit, name) {
+  if (isS4(fit) && methods::.hasSlot(fit, name)) {
+    methods::slot(fit, name)
+  } else if (is.list(fit)) {
+    fit[[name, exact = TRUE]]
+  } else {
+    NULL
+  }
+}
+
+#' Extract the single-method PMF vector from a `predPMF` date entry
+#'
+#' @param entry One element of `fit@predPMF`.
+#' @param method_name Primary method name from `fit@control$method`, or `NULL`.
+#'
+#' @return A numeric vector, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+.surveillance_pmf_entry <- function(entry, method_name = NULL) {
+  if (is.null(entry)) {
+    return(NULL)
+  }
+  if (!is.list(entry)) {
+    return(entry)
+  }
+  if (length(entry) == 0L) {
+    return(NULL)
+  }
+  if (!is.null(method_name) && !is.na(method_name) && method_name %in% names(entry)) {
+    return(entry[[method_name]])
+  }
+  entry[[1L]]
+}
+
+#' Quantiles of a discrete predictive PMF on integer support
+#'
+#' Matches `surveillance::nowcast()`'s own quantile convention (`cumsum(pmf) > q`)
+#' for probabilities in `(0, 1)` so `0.5` reproduces `upperbound()` and
+#' `c(alpha / 2, 1 - alpha / 2)` reproduces `@pi`, while guarding the truncated
+#' right tail and `q >= 1` against falling back to index 1.
+#'
+#' @param pmf Numeric probability vector.
+#' @param support Numeric/integer support matching `pmf` (defaults to
+#'   `0:(length(pmf) - 1)` when missing or mismatched).
+#' @param probs Numeric vector of probabilities in `[0, 1]`.
+#'
+#' @return Numeric vector of quantiles, same length as `probs`.
+#'
+#' @keywords internal
+#' @noRd
+.surveillance_pmf_quantiles <- function(pmf, support, probs) {
+  if (length(pmf) == 0L || anyNA(pmf) || sum(pmf) <= 0) {
+    return(rep(NA_real_, length(probs)))
+  }
+  if (is.null(support) || length(support) != length(pmf)) {
+    support <- seq.int(0L, length(pmf) - 1L)
+  }
+  cdf <- cumsum(pmf)
+  vapply(probs, function(q) {
+    hit <- if (q >= 1) which(cdf >= 1 - 1e-12) else which(cdf > q)
+    idx <- if (length(hit) > 0L) hit[[1L]] else length(support)
+    as.numeric(support[[idx]])
+  }, numeric(1))
+}
+
+#' Parse and validate `names(pred_pmf)` as `Date` values
+#'
+#' @param pred_pmf A `predPMF` list.
+#'
+#' @return A `Date` vector, or `NULL` when names are missing or invalid.
+#'
+#' @keywords internal
+#' @noRd
+.surveillance_pmf_dates <- function(pred_pmf) {
+  nm <- names(pred_pmf)
+  if (is.null(nm) || length(nm) != length(pred_pmf) || any(!nzchar(nm))) {
+    return(NULL)
+  }
+  parsed <- tryCatch(
+    as.Date(nm, format = "%Y-%m-%d"),
+    error = function(e) NULL
+  )
+  if (is.null(parsed) || anyNA(parsed)) {
+    return(NULL)
+  }
+  parsed
+}
+
+#' Check whether a `surveillance` fit carries a complete, usable `predPMF`
+#'
+#' @param fit An `stsNC` object or list stub.
+#'
+#' @return A single logical value.
+#'
+#' @keywords internal
+#' @noRd
+.has_usable_surveillance_pmf <- function(fit) {
+  pred_pmf <- .surveillance_slot(fit, "predPMF")
+  if (!is.list(pred_pmf) || length(pred_pmf) == 0L) {
+    return(FALSE)
+  }
+  if (is.null(.surveillance_pmf_dates(pred_pmf))) {
+    return(FALSE)
+  }
+  method_name <- .surveillance_slot(fit, "control")$method[1L]
+  all(vapply(pred_pmf, function(entry) {
+    pmf <- .surveillance_pmf_entry(entry, method_name)
+    is.numeric(pmf) && length(pmf) > 0L && !anyNA(pmf) && sum(pmf) > 0
+  }, logical(1)))
+}
+
+#' Build tidy quantile predictions from `stsNC@predPMF`
+#'
+#' @param fits Named list of `stsNC` fits, one per stratum (or `"all"`).
+#' @param x Source `tbl_now`.
+#' @param quantile_levels Sorted unique quantile levels in `(0, 1)`.
+#' @param offset Weekday offset to restore onto `x`'s event dates.
+#'
+#' @return A long tibble of predictions matching `.tidy_to_predictions()`.
+#'
+#' @keywords internal
+#' @noRd
+.surveillance_pmf_predictions <- function(fits, x, quantile_levels, offset) {
+  event_col <- get_event_date(x)
+  strata_cols <- get_strata(x) %||% character(0)
+  quantile_levels <- sort(unique(as.numeric(quantile_levels)))
+
+  pieces <- lapply(names(fits), function(label) {
+    fit_i <- fits[[label]]
+    pred_pmf <- .surveillance_slot(fit_i, "predPMF")
+    if (!is.list(pred_pmf) || length(pred_pmf) == 0L) {
+      cli::cli_abort("{.pkg surveillance} fit has an empty {.field predPMF} slot.")
+    }
+    parsed_dates <- .surveillance_pmf_dates(pred_pmf)
+    if (is.null(parsed_dates)) {
+      cli::cli_abort(
+        "{.pkg surveillance} {.field predPMF} must be named with {.val YYYY-MM-DD} dates."
+      )
+    }
+    ctrl <- .surveillance_slot(fit_i, "control")
+    method_name <- ctrl$method[1L]
+    support <- ctrl$N.tInf.support
+    dates <- parsed_dates + offset
+
+    per_date <- lapply(seq_along(pred_pmf), function(k) {
+      pmf <- .surveillance_pmf_entry(pred_pmf[[k]], method_name)
+      if (is.null(pmf)) {
+        cli::cli_abort(
+          "{.pkg surveillance} {.field predPMF} entry for {.val {names(pred_pmf)[[k]]}} is {.code NULL}."
+        )
+      }
+      dplyr::tibble(
+        !!event_col := rep(dates[[k]], length(quantile_levels)),
+        .quantile_level = quantile_levels,
+        .value = .surveillance_pmf_quantiles(pmf, support, quantile_levels)
+      )
+    })
+    out <- dplyr::bind_rows(per_date)
+    if (length(strata_cols) > 0L) {
+      strata_values <- .split_strata_labels(
+        rep(label, nrow(out)), strata_cols
+      )
+      if (is.null(strata_values)) {
+        cli::cli_abort(c(
+          "Cannot map {.pkg surveillance}'s stratum labels back onto {.val {strata_cols}}.",
+          "i" = "Labels are {.val { | }}-separated, so a stratum value containing
+                 that separator cannot be split back apart."
+        ))
+      }
+      out <- dplyr::bind_cols(out, strata_values)
+    }
+    out
+  })
+
+  predictions <- dplyr::bind_rows(pieces) |>
+    dplyr::select(dplyr::all_of(c(event_col, strata_cols, ".quantile_level", ".value"))) |>
+    dplyr::arrange(dplyr::across(dplyr::all_of(
+      c(event_col, strata_cols, ".quantile_level")
+    )))
+
+  .drop_beyond_now(predictions, x, event_col, "surveillance")
+}
+
 #' @rdname nowcast_tidy
 #' @export
 nowcast_tidy.surveillance <- function(engine, fit, x, ..., quantile_levels) {
   fits <- if (inherits(fit, "surveillance_strata")) fit else list(all = fit)
+  aggregate_by <- .surveillance_aggregate_by(get_event_units(x))
+  offset <- .surveillance_epoch_offset(x, aggregate_by)
+
+  has_pmf <- all(vapply(fits, .has_usable_surveillance_pmf, logical(1)))
+
+  if (has_pmf) {
+    predictions <- .surveillance_pmf_predictions(
+      fits, x, quantile_levels, offset = offset
+    )
+    return(list(predictions = predictions, draws = NULL))
+  }
 
   tidied <- dplyr::bind_rows(lapply(names(fits), function(label) {
     one <- tidy(fits[[label]])
@@ -1144,9 +1358,7 @@ nowcast_tidy.surveillance <- function(engine, fit, x, ..., quantile_levels) {
   # An `stsNC` is indexed by its epoch starts -- Mondays on a weekly fit. Put
   # the estimates back on the weekday the caller's event dates use, so they
   # join the data they were fitted from.
-  aggregate_by <- .surveillance_aggregate_by(get_event_units(x))
-  tidied$event_date <- as.Date(tidied$event_date) +
-    .surveillance_epoch_offset(x, aggregate_by)
+  tidied$event_date <- as.Date(tidied$event_date) + offset
 
   .tidy_to_predictions(tidied, x, quantile_levels, "surveillance")
 }
