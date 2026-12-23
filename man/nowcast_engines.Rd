@@ -112,10 +112,12 @@ at. Defaults to \code{\link[=nowcast_quantile_levels]{nowcast_quantile_levels()}
 It lives on the engine because for some backends it is a \strong{fit-time model
 argument}, not a way of summarising afterwards. \pkg{NobBS} computes
 exactly the quantiles it is handed in \code{specs$quantiles} and keeps no draws,
-so a level it was never asked for cannot be recovered, and
-\pkg{surveillance} reports a fixed set and warns rather than interpolating.
-The draw-keeping backends -- \code{baselinenowcast}, \code{diseasenowcasting},
-\code{epinowcast} and \code{EpiNow2} -- answer any level after the fact.}
+so a level it was never asked for cannot be recovered. \pkg{surveillance}
+computes quantiles from its predictive PMF (\code{control$predPMF = TRUE} by
+default), falling back to its single prediction interval only when
+\code{predPMF} is disabled. The draw-keeping backends -- \code{baselinenowcast},
+\code{diseasenowcasting}, \code{epinowcast} and \code{EpiNow2} -- answer any level after
+the fact.}
 
 \item{label}{Name for this engine in a \code{\link[=nowcast_backtest]{nowcast_backtest()}} and in the
 ensemble weights derived from one. Defaults to the method name. Give one
@@ -176,9 +178,11 @@ error. \code{specs$quantiles} is filled from \code{quantile_levels} unless you s
 \item{D, when, fit_method, control}{(\code{engine_surveillance()}) Arguments of
 \code{\link[surveillance:nowcast]{surveillance::nowcast()}}. \code{fit_method} is that function's own \code{method}
 argument, renamed so it cannot collide with the engine's method. \code{when}
-defaults to \code{get_surveillance_when(x, length = D + 1)} and \code{control$dRange}
+defaults to \code{get_surveillance_when(x, length = D + 1)}, \code{control$dRange}
 to \code{\link[=get_surveillance_range]{get_surveillance_range()}} -- both built from the whole object, so every
-stratum is fitted on the same time axis.}
+stratum is fitted on the same time axis -- and \code{control$predPMF} to \code{TRUE}
+so any \code{quantile_levels} can be computed from the predictive PMF.
+\code{control$alpha}, when supplied, must be a single probability in \verb{(0, 1)}.}
 
 \item{generation_time, delays, truncation, rt, obs, stan, convert_args}{(\code{engine_epinow2()}) Arguments of \code{EpiNow2::estimate_infections()} /
 \code{EpiNow2::regional_epinow()}, plus \code{convert_args} for

@@ -71,6 +71,33 @@ test_that("engine() validates its arguments at CONSTRUCTION time", {
   # packages treat an explicit NULL as an error rather than as a default.
   expect_named(engine_nobbs()$args, character(0))
   expect_named(engine_nobbs(max_D = 3)$args, "max_D")
+
+  # `surveillance::nowcast()` takes a single scalar `control$alpha`; a vector
+  # crashes inside `dimnames(sts@pi)` and would fail silently in backtests.
+  expect_error(
+    engine_surveillance(control = list(alpha = c(0.1, 0.2))),
+    "single probability"
+  )
+  expect_error(
+    engine_surveillance(control = list(alp = c(0.1, 0.2))),
+    "Abbreviated"
+  )
+  expect_error(
+    engine_surveillance(control = list(a = 0.1)),
+    "Abbreviated"
+  )
+  expect_error(
+    engine("surveillance", control = list(alpha = c(0.1, 0.2))),
+    "single probability"
+  )
+  expect_error(engine_surveillance(control = list(alpha = 0)), "single probability")
+  expect_error(engine_surveillance(control = list(alpha = 1)), "single probability")
+  expect_error(engine_surveillance(control = list(alpha = "0.1")), "single probability")
+  expect_error(engine_surveillance(control = "bad"), "list")
+  expect_s3_class(
+    engine_surveillance(control = list(alpha = 0.1)),
+    "nowcast_engine"
+  )
 })
 
 test_that("engine_diseasenowcasting leaves automatic selection to diseasenowcasting", {

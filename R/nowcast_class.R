@@ -34,9 +34,11 @@
 #' backends they are a fit-time model argument rather than a way of summarising
 #' afterwards.
 #'
-#' Backends that expose draws can honour any levels you ask for. Ones that report
-#' a point estimate and a single interval (`"surveillance"`, `"EpiNow2"`) cannot,
-#' and say so rather than interpolating.
+#' Backends that expose draws or a full predictive PMF (\pkg{surveillance} with
+#' `control$predPMF = TRUE`, the default in [engine_surveillance()]) can honour
+#' any levels you ask for. When a backend reports only a point estimate and a
+#' single interval, unavailable levels are dropped with a warning rather than
+#' interpolated.
 #'
 #' @return A numeric vector of nine probabilities in `(0, 1)`, sorted
 #' increasingly.

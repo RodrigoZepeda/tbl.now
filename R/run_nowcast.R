@@ -433,7 +433,9 @@ list_nowcast_methods <- function(installed_only = TRUE) {
 #' **[engine_surveillance()]** takes `fit_method`, which is
 #' \pkg{surveillance}'s own `method` argument renamed so it cannot collide with
 #' the engine's method; it defaults to `"bayes.notrunc.bnb"`. `D`, `when` and
-#' `control` are derived from the object when you do not give them.
+#' `control` are derived from the object when you do not give them, with
+#' `control$predPMF` defaulting to `TRUE` so any `quantile_levels` can be
+#' extracted from the predictive PMF.
 #'
 #' @return A [tbl_nowcast] object.
 #'

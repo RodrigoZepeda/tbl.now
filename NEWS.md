@@ -1,5 +1,16 @@
 # tbl.now 1.2.0
 
+## `engine_surveillance()` honours `quantile_levels` (#104)
+
+`nowcast_fit.surveillance()` now requests `control$predPMF = TRUE` by default
+(while preserving an explicit `control = list(predPMF = FALSE)`), and
+`nowcast_tidy.surveillance()` computes any requested `quantile_levels` directly
+from the predictive PMF instead of dropping non-interval levels through
+`tidy.stsNC()`. `tidy.stsNC(probs = ...)` also supports `probs` when `predPMF`
+is populated. `engine_surveillance()` and `nowcast_fit.surveillance()` now
+reject non-scalar, abbreviated, or out-of-range `control$alpha` values up front
+instead of failing silently inside `nowcast_backtest()`.
+
 ## Breaking: calendar effects follow the calendar (#99)
 
 `temporal_effects(week_of_year = TRUE)`, `month_of_year = TRUE` and `seasons`

@@ -41,10 +41,12 @@ at. Defaults to \code{\link[=nowcast_quantile_levels]{nowcast_quantile_levels()}
 It lives on the engine because for some backends it is a \strong{fit-time model
 argument}, not a way of summarising afterwards. \pkg{NobBS} computes
 exactly the quantiles it is handed in \code{specs$quantiles} and keeps no draws,
-so a level it was never asked for cannot be recovered, and
-\pkg{surveillance} reports a fixed set and warns rather than interpolating.
-The draw-keeping backends -- \code{baselinenowcast}, \code{diseasenowcasting},
-\code{epinowcast} and \code{EpiNow2} -- answer any level after the fact.}
+so a level it was never asked for cannot be recovered. \pkg{surveillance}
+computes quantiles from its predictive PMF (\code{control$predPMF = TRUE} by
+default), falling back to its single prediction interval only when
+\code{predPMF} is disabled. The draw-keeping backends -- \code{baselinenowcast},
+\code{diseasenowcasting}, \code{epinowcast} and \code{EpiNow2} -- answer any level after
+the fact.}
 
 \item{label}{Name for this engine in a \code{\link[=nowcast_backtest]{nowcast_backtest()}} and in the
 ensemble weights derived from one. Defaults to the method name. Give one

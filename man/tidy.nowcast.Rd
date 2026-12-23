@@ -98,10 +98,12 @@ becomes \code{q2.5}).
 \section{Which engines can honour \code{probs}}{
 
 
-Only the engines that expose \strong{draws} can compute an arbitrary quantile:
-\pkg{diseasenowcasting}, \pkg{baselinenowcast} and \pkg{epinowcast}. The
-others report a fixed set of summaries and nothing else, so asking them for a
-quantile they did not compute is an error rather than a silent approximation.
+Engines that expose \strong{draws} (\pkg{diseasenowcasting},
+\pkg{baselinenowcast}, \pkg{epinowcast} and \pkg{EpiNow2}) or a full
+predictive PMF (\pkg{surveillance} when fitted with
+\code{control = list(predPMF = TRUE)}, as \code{\link[=engine_surveillance]{engine_surveillance()}} does) can
+compute arbitrary quantiles. Otherwise asking for a quantile that was not
+computed at fit time is an error rather than a silent approximation.
 }
 
 \section{Supported objects}{
